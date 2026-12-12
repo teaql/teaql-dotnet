@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-expected=(business-id conformance context-derived expression-profiles facet-trace fix-e-alignment internal-id-customization mutation-policy natural-messages object-storage order-management runtime-logging scalar-type-probe schema-customization school-management security-foundations supplier-onboarding-i18n task_board trace-chain)
+expected=(business-id conformance context-derived expression-profiles facet-trace fix-e-alignment internal-id-customization mutation-policy natural-messages object-storage order-line-editor order-management runtime-logging scalar-type-probe schema-customization school-management security-foundations supplier-onboarding-i18n task_board trace-chain)
 mapfile -t actual < <(find "$repo/examples" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort)
 if [[ "${actual[*]}" != "${expected[*]}" ]]; then
   echo "example inventory changed; update scripts/verify-examples.sh: ${actual[*]}" >&2
@@ -51,6 +51,7 @@ dotnet run --property:TeaQLRuntimeSourceRoot="$runtime_source_root" \
 TEAQL_SCHOOL_EVIDENCE_DIR="$inventory_evidence/school-management" bash "$repo/examples/school-management/verify.sh"
 dotnet run --property:TeaQLRuntimeSourceRoot="$runtime_source_root" --project "$repo/examples/security-foundations/security-foundations.csproj"
 TEAQL_ORDER_PRIVACY_EVIDENCE_DIR="$inventory_evidence/order-privacy" bash "$repo/examples/security-foundations/verify-privacy.sh"
+bash "$repo/examples/order-line-editor/run.sh"
 TEAQL_ORDER_EVIDENCE_DIR="$inventory_evidence/order-management" bash "$repo/examples/order-management/verify.sh"
 TEAQL_TASK_BOARD_DB="$inventory_evidence/task-board.sqlite" dotnet run --property:TeaQLRuntimeSourceRoot="$runtime_source_root" --project "$repo/examples/task_board/dotnet-app-console/robot-task-board-service-console.csproj"
 TeaQLRuntimeSourceRoot="$runtime_source_root" bash "$repo/scripts/verify-trace-chain-example.sh"
