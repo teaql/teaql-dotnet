@@ -295,6 +295,8 @@ final execution report. It is a workflow, not a guarantee of unattended correctn
 
 ## Run the local example
 
+The [order-line editor](examples/order-line-editor/README.md) shows how a client changes a quantity using `_secureDocRef` and receives the saved order line.
+
 .NET 8 SDK and C# 12+. From a checkout of this repository:
 
 ```bash
