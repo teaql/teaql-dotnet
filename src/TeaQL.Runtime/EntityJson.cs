@@ -54,6 +54,7 @@ public sealed class EntityJsonSchema
     private readonly IReadOnlyDictionary<JsonFieldNamingProfile, WireEntityMetadata> _wire;
     private readonly IReadOnlyDictionary<JsonFieldNamingProfile, IReadOnlyDictionary<string, EntityJsonField>> _names;
     public string EntityType { get; }
+    public string KsmlType { get; init; }
     public JsonFieldNamingProfile Profile { get; }
     public int MaxJsonBytes { get; }
     public IReadOnlyList<EntityJsonField> Fields { get; }
@@ -63,7 +64,7 @@ public sealed class EntityJsonSchema
     {
         if (string.IsNullOrWhiteSpace(entityType) || !Enum.IsDefined(profile) || maxJsonBytes < 1)
             throw new ArgumentException("Invalid generated entity JSON schema");
-        EntityType = entityType; Profile = profile; MaxJsonBytes = maxJsonBytes;
+        EntityType = entityType; KsmlType = JsonNamingPolicy.SnakeCaseLower.ConvertName(entityType); Profile = profile; MaxJsonBytes = maxJsonBytes;
         var definitions = fields.ToArray();
         if (definitions.Any(field => string.IsNullOrWhiteSpace(field.CanonicalName) || string.IsNullOrWhiteSpace(field.Key)
             || !Enum.IsDefined(field.Kind) || (field.Kind is EntityJsonKind.Reference or EntityJsonKind.Many && field.TargetSchema is null))
@@ -82,27 +83,73 @@ public sealed class EntityJsonSchema
                 .ToDictionary(item => item.name, item => item.field, StringComparer.Ordinal));
     }
 
-    public string Serialize(IEntityJsonDocument entity, JsonFieldNamingProfile? profile = null)
+    public string Serialize(IEntityJsonDocument entity, JsonFieldNamingProfile? profile = null) =>
+        Serialize(entity, profile, null);
+
+    public string Serialize(IEntityJsonDocument entity, JsonFieldNamingProfile? profile, IEntityJsonIdentityBinding? binding, ObjectLocation? at = null)
     {
         var actual = CheckedProfile(profile);
+        var root = at ?? ObjectLocation.Root();
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
-            WriteEntity(writer, entity, actual, ObjectLocation.Root(), "", new(ReferenceEqualityComparer.Instance), 0, MaxJsonBytes);
+            WriteEntity(writer, entity, actual, root, root.InstancePathWith(actual), new(ReferenceEqualityComparer.Instance), 0, MaxJsonBytes, binding);
         if (stream.Length > MaxJsonBytes) throw Error(ObjectLocation.Root(), "", "WIRE_JSON_LIMIT", "JSON byte limit exceeded");
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    public Record Parse(string json, JsonFieldNamingProfile? profile = null)
+    public Record Parse(string json, JsonFieldNamingProfile? profile = null) => Parse(json, profile, null);
+
+    public Record Parse(string json, JsonFieldNamingProfile? profile, IEntityJsonIdentityBinding? binding, ObjectLocation? at = null)
     {
         if (json is null || Utf8Bytes(json, ObjectLocation.Root(), "") > MaxJsonBytes)
             throw Error(ObjectLocation.Root(), "", "WIRE_JSON_LIMIT", "Expected a bounded JSON object");
         try
         {
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxDepth });
-            return ReadEntity(document.RootElement, CheckedProfile(profile), ObjectLocation.Root(), "", 0);
+            var actual = CheckedProfile(profile); var root = at ?? ObjectLocation.Root();
+            return ReadEntity(document.RootElement, actual, root, root.InstancePathWith(actual), 0, binding);
         }
         catch (EntityJsonException) { throw; }
         catch (JsonException) { throw Error(ObjectLocation.Root(), "", "WIRE_INVALID_JSON", "Invalid JSON document"); }
+    }
+
+    public string SerializeList(IEnumerable<IEntityJsonDocument> values, JsonFieldNamingProfile? profile,
+        IEntityJsonIdentityBinding binding, ObjectLocation? at = null)
+    {
+        var actual = CheckedProfile(profile);
+        var root = at ?? ObjectLocation.Root();
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartArray();
+            var index = 0;
+            var active = new HashSet<IEntityJsonDocument>(ReferenceEqualityComparer.Instance);
+            foreach (var value in values)
+            {
+                WriteEntity(writer, value, actual, root.Index(index), Pointer(root.InstancePathWith(actual), index), active, 0, MaxJsonBytes, binding);
+                index++;
+            }
+            writer.WriteEndArray();
+        }
+        if (stream.Length > MaxJsonBytes) throw Error(ObjectLocation.Root(), "", "WIRE_JSON_LIMIT");
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    public IReadOnlyList<Record> ParseList(string json, JsonFieldNamingProfile? profile, IEntityJsonIdentityBinding binding, ObjectLocation? at = null)
+    {
+        if (json is null || Utf8Bytes(json, ObjectLocation.Root(), "") > MaxJsonBytes)
+            throw Error(ObjectLocation.Root(), "", "WIRE_JSON_LIMIT");
+        try {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxDepth });
+            if (document.RootElement.ValueKind != JsonValueKind.Array) throw Error(ObjectLocation.Root(), "", "WIRE_INVALID_TYPE");
+            var result = new List<Record>();
+            var root = at ?? ObjectLocation.Root();
+            var actual = CheckedProfile(profile);
+            foreach (var item in document.RootElement.EnumerateArray())
+                result.Add(ReadEntity(item, actual, root.Index(result.Count), Pointer(root.InstancePathWith(actual), result.Count), 0, binding));
+            return result;
+        }
+        catch (JsonException) { throw Error(ObjectLocation.Root(), "", "WIRE_INVALID_JSON"); }
     }
 
     private JsonFieldNamingProfile CheckedProfile(JsonFieldNamingProfile? value)
@@ -123,7 +170,7 @@ public sealed class EntityJsonSchema
     }
 
     private void WriteEntity(Utf8JsonWriter writer, IEntityJsonDocument entity, JsonFieldNamingProfile profile,
-        ObjectLocation location, string pointer, HashSet<IEntityJsonDocument> active, int depth, int maxBytes)
+        ObjectLocation location, string pointer, HashSet<IEntityJsonDocument> active, int depth, int maxBytes, IEntityJsonIdentityBinding? binding)
     {
         if (writer.CurrentDepth >= MaxDepth) throw Error(location, pointer, "WIRE_JSON_LIMIT", "JSON depth limit exceeded");
         if (!ReferenceEquals(entity.EntityJsonSchema, this)) throw Error(location, pointer);
@@ -132,19 +179,34 @@ public sealed class EntityJsonSchema
         {
             writer.WriteStartObject();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (key, value) in entity.LoadedJsonFields())
+            IEnumerable<KeyValuePair<string,object?>> loaded = entity.LoadedJsonFields();
+            if (binding != null)
+            {
+                CheckIdentityBinding(binding, location, pointer);
+                var fields = loaded.ToArray();
+                loaded = fields;
+                try
+                {
+                    var token = binding.Protect(this, entity, fields, location);
+                    if (token != null) writer.WriteString(binding.ReservedName, token);
+                }
+                catch (ObjectReferenceException failure) { throw Error(location, pointer, failure.Code, failure.Code); }
+            }
+            foreach (var (key, value) in loaded)
             {
                 if (!_byKey.TryGetValue(key, out var field)) throw Error(location, pointer, "WIRE_UNKNOWN_FIELD", "Unknown generated JSON field");
                 var wireName = _wire[profile].Fields[field.CanonicalName].WireName;
                 var childLocation = location.PropertyAt(field.CanonicalName); var childPointer = Pointer(pointer, wireName);
                 if (!seen.Add(key)) throw Error(childLocation, childPointer, "WIRE_FIELD_COLLISION", "Duplicate generated JSON field");
+                if (binding != null && field.Kind is (EntityJsonKind.Id or EntityJsonKind.Version)) continue;
                 writer.WritePropertyName(wireName);
-                WriteValue(writer, field, value, profile, childLocation, childPointer, active, depth + 1, maxBytes);
+                WriteValue(writer, field, value, profile, childLocation, childPointer, active, depth + 1, maxBytes, binding);
                 if (writer.BytesCommitted + writer.BytesPending > maxBytes) throw Error(childLocation, childPointer, "WIRE_JSON_LIMIT", "JSON byte limit exceeded");
             }
             foreach (var (alias, value) in EntityQueryProperties.SelectedValues(entity))
             {
                 var child = location.PropertyAt(alias); var childPointer = Pointer(pointer, alias);
+                if (binding != null && alias == binding.ReservedName) throw Error(child, childPointer, "REFERENCE_FIELD_COLLISION");
                 if (IsReservedQueryAlias(alias)) throw Error(child, childPointer, "WIRE_QUERY_PROPERTY_COLLISION");
                 Utf8Bytes(alias, child, childPointer); writer.WritePropertyName(alias);
                 WriteQueryValue(writer, value, child, childPointer, maxBytes);
@@ -198,7 +260,7 @@ public sealed class EntityJsonSchema
     }
 
     private void WriteValue(Utf8JsonWriter writer, EntityJsonField field, object? value, JsonFieldNamingProfile profile,
-        ObjectLocation location, string pointer, HashSet<IEntityJsonDocument> active, int depth, int maxBytes)
+        ObjectLocation location, string pointer, HashSet<IEntityJsonDocument> active, int depth, int maxBytes, IEntityJsonIdentityBinding? binding)
     {
         if (value is null)
         {
@@ -242,8 +304,13 @@ public sealed class EntityJsonSchema
                 writer.WriteStringValue(instant.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", Invariant)); return;
             case EntityJsonKind.Reference:
                 if (value is IEntityJsonDocument target)
-                { field.TargetSchema!().WriteEntity(writer, target, profile, location, pointer, active, depth, maxBytes); return; }
+                { field.TargetSchema!().WriteEntity(writer, target, profile, location, pointer, active, depth, maxBytes, binding); return; }
                 if (value is not long && value is not int) throw Error(location, pointer);
+                if (binding != null)
+                {
+                    binding.WarnIncomplete(field.TargetSchema!(), location);
+                    writer.WriteStartObject(); writer.WriteEndObject(); return;
+                }
                 var identity = Convert.ToInt64(value, Invariant); CheckInteger(identity, EntityJsonKind.Id, location, pointer);
                 writer.WriteStringValue(identity.ToString(Invariant)); return;
             case EntityJsonKind.Many:
@@ -253,7 +320,7 @@ public sealed class EntityJsonSchema
                 foreach (var child in children)
                 {
                     if (child is not IEntityJsonDocument document) throw Error(location.Index(index), Pointer(pointer, index), "WIRE_INVALID_TYPE");
-                    field.TargetSchema!().WriteEntity(writer, document, profile, location.Index(index), Pointer(pointer, index), active, depth, maxBytes);
+                    field.TargetSchema!().WriteEntity(writer, document, profile, location.Index(index), Pointer(pointer, index), active, depth, maxBytes, binding);
                     if (writer.BytesCommitted + writer.BytesPending > maxBytes) throw Error(location.Index(index), Pointer(pointer, index), "WIRE_JSON_LIMIT");
                     index++;
                 }
@@ -262,28 +329,46 @@ public sealed class EntityJsonSchema
         }
     }
 
-    private Record ReadEntity(JsonElement element, JsonFieldNamingProfile profile, ObjectLocation location, string pointer, int depth)
+    private Record ReadEntity(JsonElement element, JsonFieldNamingProfile profile, ObjectLocation location, string pointer, int depth, IEntityJsonIdentityBinding? binding)
     {
         if (depth > MaxDepth) throw Error(location, pointer, "WIRE_JSON_LIMIT");
         if (element.ValueKind != JsonValueKind.Object) throw Error(location, pointer, "WIRE_ENTITY_OBJECT_REQUIRED");
         var record = new Record();
+        if (binding != null)
+        {
+            CheckIdentityBinding(binding, location, pointer);
+            try
+            {
+                var identity = binding.Restore(this, element, _names[profile], location);
+                if (identity != null)
+                {
+                    foreach (var field in Fields)
+                    {
+                        if (field.Kind == EntityJsonKind.Id) record[field.Key] = new Value.I64Value(identity.Id);
+                        if (field.Kind == EntityJsonKind.Version) record[field.Key] = new Value.I64Value(identity.Version);
+                    }
+                }
+            }
+            catch (ObjectReferenceException failure) { throw Error(location, pointer, failure.Code, failure.Code); }
+        }
         foreach (var property in element.EnumerateObject())
         {
             string name;
             try { name = property.Name; }
             catch (InvalidOperationException) { throw Error(location, pointer, "WIRE_INVALID_TEXT"); }
+            if (binding != null && name == binding.ReservedName) continue;
             Utf8Bytes(name, location, pointer);
             var childPointer = Pointer(pointer, name);
             if (!_names[profile].TryGetValue(name, out var field))
                 throw Error(string.IsNullOrWhiteSpace(name) ? location : location.PropertyAt(name), childPointer, "WIRE_UNKNOWN_FIELD");
             var childLocation = location.PropertyAt(field.CanonicalName);
             if (record.ContainsKey(field.Key)) throw Error(childLocation, childPointer, "WIRE_FIELD_COLLISION");
-            record[field.Key] = ReadValue(field, property.Value, profile, childLocation, childPointer, depth + 1);
+            record[field.Key] = ReadValue(field, property.Value, profile, childLocation, childPointer, depth + 1, binding);
         }
         return record;
     }
 
-    private Value ReadValue(EntityJsonField field, JsonElement value, JsonFieldNamingProfile profile, ObjectLocation location, string pointer, int depth)
+    private Value ReadValue(EntityJsonField field, JsonElement value, JsonFieldNamingProfile profile, ObjectLocation location, string pointer, int depth, IEntityJsonIdentityBinding? binding)
     {
         if (value.ValueKind == JsonValueKind.Null)
         {
@@ -327,7 +412,8 @@ public sealed class EntityJsonSchema
                 return new Value.DateTimeValue(instant.UtcDateTime);
             case EntityJsonKind.Reference:
                 if (value.ValueKind == JsonValueKind.Object)
-                    return new Value.ObjectValue(field.TargetSchema!().ReadEntity(value, profile, location, pointer, depth));
+                    return new Value.ObjectValue(field.TargetSchema!().ReadEntity(value, profile, location, pointer, depth, binding));
+                if (binding != null) throw Error(location, pointer, "REFERENCE_RAW_IDENTITY");
                 if (text is null || text.Length > 20 || !Integral.IsMatch(text)
                     || !long.TryParse(text, NumberStyles.AllowLeadingSign, Invariant, out var identity)) throw Error(location, pointer);
                 CheckInteger(identity, EntityJsonKind.Id, location, pointer); return new Value.I64Value(identity);
@@ -335,10 +421,16 @@ public sealed class EntityJsonSchema
                 if (value.ValueKind != JsonValueKind.Array) throw Error(location, pointer);
                 var index = 0; var children = new List<Value>();
                 foreach (var child in value.EnumerateArray())
-                { children.Add(new Value.ObjectValue(field.TargetSchema!().ReadEntity(child, profile, location.Index(index), Pointer(pointer, index), depth))); index++; }
+                { children.Add(new Value.ObjectValue(field.TargetSchema!().ReadEntity(child, profile, location.Index(index), Pointer(pointer, index), depth, binding))); index++; }
                 return new Value.ListValue(children);
             default: throw Error(location, pointer);
         }
+    }
+
+    private void CheckIdentityBinding(IEntityJsonIdentityBinding binding, ObjectLocation location, string pointer)
+    {
+        if (IsReservedQueryAlias(binding.ReservedName))
+            throw Error(location, pointer, "REFERENCE_FIELD_COLLISION");
     }
 
     private static void CheckInteger(long number, EntityJsonKind kind, ObjectLocation location, string pointer)

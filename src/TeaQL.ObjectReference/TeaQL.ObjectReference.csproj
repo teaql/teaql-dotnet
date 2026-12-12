@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <Description>Optional authenticated object references and model-aware JSON bindings</Description>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../TeaQL.Runtime/TeaQL.Runtime.csproj" /></ItemGroup>
+</Project>
