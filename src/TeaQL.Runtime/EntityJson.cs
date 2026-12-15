@@ -273,8 +273,12 @@ public sealed class EntityJsonSchema
                 if (value is not long && value is not int) throw Error(location, pointer);
                 var number = Convert.ToInt64(value, Invariant);
                 CheckInteger(number, field.Kind, location, pointer);
-                if (field.Kind == EntityJsonKind.Integer) writer.WriteNumberValue(number);
-                else writer.WriteStringValue(number.ToString(Invariant));
+                if (field.Kind == EntityJsonKind.Integer)
+                {
+                    writer.WriteNumberValue(number);
+                    return;
+                }
+                writer.WriteStringValue(number.ToString(Invariant));
                 return;
             case EntityJsonKind.Text:
                 if (value is not string text) throw Error(location, pointer);

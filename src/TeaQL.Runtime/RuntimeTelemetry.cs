@@ -209,8 +209,11 @@ public sealed class OpenTelemetryRuntimeTelemetry : IRuntimeTelemetry, IDisposab
         foreach (var pair in carrier)
         {
             if (pair.Key.Equals("traceparent", StringComparison.OrdinalIgnoreCase))
+            {
                 traceparent = pair.Value;
-            else if (pair.Key.Equals("tracestate", StringComparison.OrdinalIgnoreCase))
+                continue;
+            }
+            if (pair.Key.Equals("tracestate", StringComparison.OrdinalIgnoreCase))
                 tracestate = pair.Value;
         }
         if (traceparent is not null

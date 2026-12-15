@@ -27,8 +27,11 @@ internal static class SqlIntegralValues
         foreach (var aggregate in query.AggregateItems)
         {
             if (aggregate.Function == AggregateFunction.Count)
+            {
                 fields[aggregate.Alias] = PropertyDescriptor.New(aggregate.Alias, DataType.I64);
-            else if (aggregate.Function is AggregateFunction.Min or AggregateFunction.Max or AggregateFunction.Sum
+                continue;
+            }
+            if (aggregate.Function is AggregateFunction.Min or AggregateFunction.Max or AggregateFunction.Sum
                 && entity.PropertyByName(aggregate.Field) is { } property && property.DataType is DataType.I64 or DataType.U64)
                 fields[aggregate.Alias] = aggregate.Function == AggregateFunction.Sum
                     ? PropertyDescriptor.New(aggregate.Alias, property.DataType) : property;

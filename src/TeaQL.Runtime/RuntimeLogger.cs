@@ -71,31 +71,35 @@ public sealed class RuntimeLogger
             {
                 _stream = endpoint;
                 _gate = new();
+                Emit(Record("INFO", "runtime.start", "TeaQL runtime started", null));
+                return;
             }
-            else
+            static string LocalPath(string endpoint)
             {
                 if (endpoint.StartsWith("file:", StringComparison.Ordinal))
                 {
                     var uri = new Uri(endpoint, UriKind.Absolute);
                     if (!uri.IsFile || (uri.Host.Length != 0 && uri.Host != "localhost") || uri.Query.Length != 0 || uri.Fragment.Length != 0) throw new ArgumentException();
-                    endpoint = uri.LocalPath;
+                    return uri.LocalPath;
                 }
-                else if (endpoint.Contains("://", StringComparison.Ordinal)) throw new ArgumentException();
-                var path = System.IO.Path.GetFullPath(endpoint, options.WorkingDirectory ?? System.Environment.CurrentDirectory);
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-                // Resolve existing links before selecting the shared destination.
-                var parent = new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!);
-                var resolvedParent = parent.ResolveLinkTarget(true)?.FullName ?? parent.FullName;
-                path = System.IO.Path.Combine(resolvedParent, System.IO.Path.GetFileName(path));
-                // Another writer can rotate between an existence check and
-                // link resolution. Absence here is normal; append reopens
-                // the active path under the shared lock below.
-                FileSystemInfo? target = null;
-                try { target = new FileInfo(path).ResolveLinkTarget(true); }
-                catch (FileNotFoundException) { }
-                FilePath = target?.FullName ?? path;
-                _gate = Gates.GetOrAdd(FilePath, _ => new object());
+                if (endpoint.Contains("://", StringComparison.Ordinal)) throw new ArgumentException();
+                return endpoint;
             }
+            endpoint = LocalPath(endpoint);
+            var path = System.IO.Path.GetFullPath(endpoint, options.WorkingDirectory ?? System.Environment.CurrentDirectory);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            // Resolve existing links before selecting the shared destination.
+            var parent = new DirectoryInfo(System.IO.Path.GetDirectoryName(path)!);
+            var resolvedParent = parent.ResolveLinkTarget(true)?.FullName ?? parent.FullName;
+            path = System.IO.Path.Combine(resolvedParent, System.IO.Path.GetFileName(path));
+            // Another writer can rotate between an existence check and
+            // link resolution. Absence here is normal; append reopens
+            // the active path under the shared lock below.
+            FileSystemInfo? target = null;
+            try { target = new FileInfo(path).ResolveLinkTarget(true); }
+            catch (FileNotFoundException) { }
+            FilePath = target?.FullName ?? path;
+            _gate = Gates.GetOrAdd(FilePath, _ => new object());
             Emit(Record("INFO", "runtime.start", "TeaQL runtime started", null));
         }
         catch
@@ -206,9 +210,8 @@ public sealed class RuntimeLogger
                 if (active.Exists && active.Length > 0 && (bytes.LongLength > MaxSize - active.Length || active.LastWriteTimeUtc.Date != DateTime.UtcNow.Date))
                 {
                     foreach (var archive in archives.Where(item => item.Number <= MaxFiles))
-                        if (archive.Number == MaxFiles) File.Delete(archive.Path);
-                        else File.Move(archive.Path, FilePath + "." + (archive.Number + 1).ToString(CultureInfo.InvariantCulture));
-                    if (MaxFiles == 0) File.Delete(FilePath!); else File.Move(FilePath!, FilePath + ".1");
+                        RotateFile(archive.Path, archive.Number);
+                    RotateFile(FilePath!, 0);
                 }
                 // Reopen after every writer's rotation while ownership is held.
                 using var destination = new FileStream(FilePath!, FileMode.Append, FileAccess.Write, FileShare.Read);
@@ -218,14 +221,33 @@ public sealed class RuntimeLogger
         }
     }
 
+    private void RotateFile(string path, int number)
+    {
+        if (number == MaxFiles)
+        {
+            File.Delete(path);
+            return;
+        }
+        File.Move(path, FilePath + "." + (number + 1).ToString(CultureInfo.InvariantCulture));
+    }
+
     private static string HumanText(string value, bool escapeBackslash)
     {
         var output = new StringBuilder();
         foreach (var c in value)
-            if (escapeBackslash && c == '\\') output.Append("\\\\");
-            else if (char.IsControl(c) || c is '\u2028' or '\u2029')
+        {
+            if (escapeBackslash && c == '\\')
+            {
+                output.Append("\\\\");
+                continue;
+            }
+            if (char.IsControl(c) || c is '\u2028' or '\u2029')
+            {
                 output.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
-            else output.Append(c);
+                continue;
+            }
+            output.Append(c);
+        }
         return output.ToString();
     }
 
@@ -242,8 +264,9 @@ public sealed class RuntimeLogger
             {
                 output.Append("  sql:\n");
                 foreach (var line in field.Value.GetString()!.Split('\n')) output.Append("    ").Append(HumanText(line, true)).Append('\n');
+                continue;
             }
-            else output.Append("  ").Append(HumanText(field.Name, true)).Append('=')
+            output.Append("  ").Append(HumanText(field.Name, true)).Append('=')
                 .Append(HumanText(field.Value.GetRawText(), false)).Append('\n');
         }
         return output.ToString();

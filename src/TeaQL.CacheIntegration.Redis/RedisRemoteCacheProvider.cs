@@ -20,11 +20,9 @@ public class RedisRemoteCacheProvider : IRemoteCacheProvider
         if (timeToLiveInSeconds.HasValue)
         {
             _database.StringSet(key, serialized, TimeSpan.FromSeconds(timeToLiveInSeconds.Value));
+            return;
         }
-        else
-        {
-            _database.StringSet(key, serialized);
-        }
+        _database.StringSet(key, serialized);
     }
 
     public T? Get<T>(string key)

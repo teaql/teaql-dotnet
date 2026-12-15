@@ -111,19 +111,21 @@ internal static class CheckerMessages
         CheckerMessageOutput output;
         try
         {
-            if (plan == null)
+            CheckerMessageOutput RenderMessage()
             {
+                if (plan != null) return plan.Render(snapshot, result, config.Locale);
                 plan = CheckerMessagePlan.Prepare(config, Rule(result.RuleId), Project);
                 var item = plan.Entry(config.Locale, snapshot.Shape);
-                if (config.Renderer != Standard && item.Legacy == null)
-                {
-                    if (item.Generic) Warn(CheckerMessageWarning.GenericRule);
-                    output = config.Renderer(new(snapshot, item.Catalog, item.Selection!, Arguments(result, item.Selection!.Locale)));
-                    output = output with { Message = Project(output.Message) }; plan = new(output.Message);
-                }
-                else output = plan.Render(snapshot, result, config.Locale);
+                if (config.Renderer == Standard || item.Legacy != null)
+                    return plan.Render(snapshot, result, config.Locale);
+
+                if (item.Generic) Warn(CheckerMessageWarning.GenericRule);
+                var rendered = config.Renderer(new(snapshot, item.Catalog, item.Selection!, Arguments(result, item.Selection!.Locale)));
+                rendered = rendered with { Message = Project(rendered.Message) };
+                plan = new(rendered.Message);
+                return rendered;
             }
-            else output = plan.Render(snapshot, result, config.Locale);
+            output = RenderMessage();
             if (string.IsNullOrWhiteSpace(output.Message)) throw new InvalidOperationException("Empty Checker message");
             foreach (var code in output.Warnings) Warn(code);
         }

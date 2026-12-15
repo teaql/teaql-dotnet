@@ -73,7 +73,11 @@ internal static class RuntimeStream
     private static void Finish(IRuntimeTelemetryScope scope, int delivered, bool complete, Exception? error)
     {
         var attributes = new Dictionary<string, object> { ["teaql.result.cardinality"] = delivered };
-        if (complete && error == null) scope.Success(attributes);
-        else scope.Failure(error ?? new OperationCanceledException(), attributes);
+        if (complete && error == null)
+        {
+            scope.Success(attributes);
+            return;
+        }
+        scope.Failure(error ?? new OperationCanceledException(), attributes);
     }
 }

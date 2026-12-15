@@ -76,8 +76,16 @@ internal sealed class OwnedHttpTransport(HttpClient inner, int timeoutMillisecon
             AckSummary summary;
             try { summary = OtlpAcknowledgement.Decode(acknowledgement.ToArray(), signal, submitted); }
             catch { return InvalidResponse(); }
-            if (summary.Rejected > 0) health.Response(signal, "partial_success", summary.Rejected);
-            else if (summary.Warning) health.Response(signal, "warning");
+            void RecordResponse()
+            {
+                if (summary.Rejected > 0)
+                {
+                    health.Response(signal, "partial_success", summary.Rejected);
+                    return;
+                }
+                if (summary.Warning) health.Response(signal, "warning");
+            }
+            RecordResponse();
             // Return a normalized native success without collector text.
             return new HttpResponseMessage(HttpStatusCode.OK) {
                 ReasonPhrase = "TeaQL telemetry HTTP accepted",

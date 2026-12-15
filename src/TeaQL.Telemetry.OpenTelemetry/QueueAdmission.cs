@@ -25,19 +25,32 @@ internal sealed class Admission(string signal, ExportHealthState health, int cap
         string? reason = null;
         lock (_gate) {
             _offered++;
-            if (_closed) { _late++; reason = "shutdown"; }
-            else if (_pending.ContainsKey(identity)) { _handoffFailed++; reason = "handoff_failure"; }
-            else if (_pending.Count >= capacity) { _overflow++; reason = "queue_overflow"; }
-            else {
-                _pending[identity] = new(_admitted + 1);
-                bool accepted; try { accepted = handoff(); } catch { accepted = false; }
-                if (accepted) { _admitted++; _peak = Math.Max(_peak, _pending.Count); }
-                else { _pending.Remove(identity); _handoffFailed++; reason = "handoff_failure"; }
-            }
+            reason = TryAdmitLocked(identity, handoff);
         }
         if (reason != null) health.QueueLoss(signal, reason, 1);
         return reason == null;
     }
+    private string? TryAdmitLocked(string identity, Func<bool> handoff)
+    {
+        if (_closed) { _late++; return "shutdown"; }
+        if (_pending.ContainsKey(identity)) { _handoffFailed++; return "handoff_failure"; }
+        if (_pending.Count >= capacity) { _overflow++; return "queue_overflow"; }
+
+        _pending[identity] = new(_admitted + 1);
+        bool accepted;
+        try { accepted = handoff(); }
+        catch { accepted = false; }
+        if (!accepted)
+        {
+            _pending.Remove(identity);
+            _handoffFailed++;
+            return "handoff_failure";
+        }
+        _admitted++;
+        _peak = Math.Max(_peak, _pending.Count);
+        return null;
+    }
+
     internal bool BeginExport(string identity)
     {
         lock (_gate) {

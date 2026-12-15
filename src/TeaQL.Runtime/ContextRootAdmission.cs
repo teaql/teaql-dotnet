@@ -23,9 +23,11 @@ internal sealed class ContextRootAdmission
         _context = context; _request = request; _entity = entity; _fields = fields;
         _creating = request is InsertMutationRequest;
         foreach (var field in fields.Keys)
-            if (request.LoadedSnapshot?.TryOriginal(field, out var value) == true) _original[field] = value;
-            else if (request is UpdateMutationRequest update && update.Command.OldValues?.TryGetValue(field, out value) == true)
+        {
+            if (request.LoadedSnapshot?.TryOriginal(field, out var value) == true ||
+                (request is UpdateMutationRequest update && update.Command.OldValues?.TryGetValue(field, out value) == true))
                 _original[field] = value;
+        }
     }
 
     internal static ContextRootAdmission? Capture(UserContext context, MutationRequest request)
@@ -62,8 +64,16 @@ internal sealed class ContextRootAdmission
                 if (!valid) Reject(field, "context_root_mismatch");
             }
             if (_original.TryGetValue(field, out var original)) Inspect(original);
-            if (_request.LoadedSnapshot?.TryOriginal(field, out var currentOriginal) == true) Inspect(currentOriginal);
-            else if (_original.ContainsKey(field) && _request.LoadedSnapshot != null) Reject(field, "context_root_missing");
+            void InspectOriginal()
+            {
+                if (_request.LoadedSnapshot?.TryOriginal(field, out var currentOriginal) == true)
+                {
+                    Inspect(currentOriginal);
+                    return;
+                }
+                if (_original.ContainsKey(field) && _request.LoadedSnapshot != null) Reject(field, "context_root_missing");
+            }
+            InspectOriginal();
             var pending = _request switch {
                 InsertMutationRequest insert => insert.Command.Values,
                 UpdateMutationRequest update => update.Command.Values,

@@ -65,9 +65,17 @@ public static class SqlLogRenderer
                     throw new ArgumentException("executable_mysql_comment");
                 while (i < sql.Length && depth > 0)
                 {
-                    if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*') { depth++; i += 2; }
-                    else if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/') { depth--; i += 2; }
-                    else i++;
+                    if (i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*')
+                    {
+                        depth++; i += 2;
+                        continue;
+                    }
+                    if (i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/')
+                    {
+                        depth--; i += 2;
+                        continue;
+                    }
+                    i++;
                 }
                 if (depth != 0) throw new ArgumentException("unterminated_comment");
                 output.Append(sql.AsSpan(start, i - start)); continue;
@@ -86,7 +94,7 @@ public static class SqlLogRenderer
             }
             int digits = -1, offset = 0;
             if (ch == '$' && kind == "postgresql") { digits = i + 1; offset = 1; }
-            else if (ch == '@' && i + 2 < sql.Length && sql[i + 1] == 'p')
+            if (ch == '@' && i + 2 < sql.Length && sql[i + 1] == 'p')
             { digits = i + 2; offset = kind == "sqlserver" ? 1 : 0; }
             if (digits >= 0)
             {

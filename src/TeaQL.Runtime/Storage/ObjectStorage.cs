@@ -37,15 +37,27 @@ internal sealed class StorageReceipt
     public void Finish(string outcome)
     {
         if (Interlocked.Exchange(ref _ended, 1) != 0) return;
-        if (outcome == "success") _scope.Success();
-        else _scope.Failure(outcome == "cancelled" ? new OperationCanceledException() : new StorageException(Enum.Parse<StorageErrorCode>(outcome)));
+        void CompleteScope()
+        {
+            if (outcome == "success")
+            {
+                _scope.Success();
+                return;
+            }
+            _scope.Failure(outcome == "cancelled" ? new OperationCanceledException() : new StorageException(Enum.Parse<StorageErrorCode>(outcome)));
+        }
+        CompleteScope();
         static string Safe(string? value) => new((value ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray());
         var observation = new ObjectStorageEvent(_operation, Safe(_comment), Safe(_context.TraceId), outcome, Stopwatch.GetElapsedTime(_started).TotalMilliseconds);
         try
         {
             var observer = _context.GetResource<IObjectStorageObserver>();
-            if (observer is not null) observer.Record(observation);
-            else Console.Error.WriteLine($"ObjectStorage operation={observation.Operation} comment={observation.Comment} trace={observation.TraceId} outcome={observation.Outcome} elapsedMs={observation.ElapsedMs:F3}");
+            if (observer is not null)
+            {
+                observer.Record(observation);
+                return;
+            }
+            Console.Error.WriteLine($"ObjectStorage operation={observation.Operation} comment={observation.Comment} trace={observation.TraceId} outcome={observation.Outcome} elapsedMs={observation.ElapsedMs:F3}");
         }
         catch { /* Observability is fail open. */ }
     }

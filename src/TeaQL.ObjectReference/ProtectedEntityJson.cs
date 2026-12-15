@@ -76,8 +76,9 @@ public sealed class ProtectedEntityJson : IEntityJsonIdentityBinding
             {
                 if (token.HasValue) throw new ObjectReferenceException("REFERENCE_DUPLICATE_MEMBER");
                 token = field.Value;
+                continue;
             }
-            else if (names.TryGetValue(field.Name,out var def) && def.Kind is (EntityJsonKind.Id or EntityJsonKind.Version))
+            if (names.TryGetValue(field.Name,out var def) && def.Kind is (EntityJsonKind.Id or EntityJsonKind.Version))
             {
                 if (!raw.Add(def.Kind)) throw new ObjectReferenceException("REFERENCE_DUPLICATE_MEMBER");
             }

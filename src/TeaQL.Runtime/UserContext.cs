@@ -55,8 +55,11 @@ public partial class UserContext
             || normalized.Contains("cookie") || normalized.Contains("token="))
             throw new ArgumentException("Fix evidence must contain only safe framework provenance labels");
         if (_activeGraphSave == null && CheckerFixInvocation.Current(this) is { } invocation)
+        {
             invocation.Record(evidence);
-        else _currentFixEvidence.Add(evidence);
+            return;
+        }
+        _currentFixEvidence.Add(evidence);
     }
 
     internal void CompleteStandaloneFixEvidence(IReadOnlyList<FixEvidence> evidence) => _lastFixEvidence = evidence;
@@ -211,10 +214,16 @@ public partial class UserContext
     {
         ArgumentNullException.ThrowIfNull(provider);
         InsertResource<IDataService>(new RuntimeDataService(provider, this));
-        if (provider is ITransactionExecutor transactionExecutor)
-            InsertResource<ITransactionExecutor>(transactionExecutor);
-        else
+        void RegisterTransactionExecutor()
+        {
+            if (provider is ITransactionExecutor transactionExecutor)
+            {
+                InsertResource<ITransactionExecutor>(transactionExecutor);
+                return;
+            }
             _typedResources.TryRemove(typeof(ITransactionExecutor), out _);
+        }
+        RegisterTransactionExecutor();
         _dataServiceSchemaExecutor = provider as ISchemaExecutor;
         return this;
     }
@@ -415,8 +424,9 @@ public partial class UserContext
             owner.Validate(request);
             if (!ReferenceEquals(owner, _activeGraphSave))
                 throw new InvalidOperationException("GRAPH_CAPABILITY_OWNER_MISMATCH");
+            return;
         }
-        else if (_activeGraphSave != null || request.GraphOwner != null)
+        if (_activeGraphSave != null || request.GraphOwner != null)
             throw new InvalidOperationException("GRAPH_CAPABILITY_REQUIRED");
     }
 
@@ -533,8 +543,12 @@ public partial class UserContext
 
     private void RestoreNamedResource(string name, bool existed, object? value)
     {
-        if (existed && value != null) _namedResources[name] = value;
-        else _namedResources.TryRemove(name, out _);
+        if (existed && value != null)
+        {
+            _namedResources[name] = value;
+            return;
+        }
+        _namedResources.TryRemove(name, out _);
     }
 
     private sealed class DelegateDisposable(Action dispose) : IDisposable

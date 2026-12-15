@@ -35,11 +35,15 @@ internal static class CanonicalMutationFields
         var violations = new List<CheckResult>();
         foreach (var field in values.Keys)
         {
-            if (!properties.TryGetValue(field, out var property)) violations.Add(new CheckResult {
-                RuleId = "unknown_field", EntityType = entity, Location = ObjectLocation.Property(field),
-                Message = "Expected a canonical model field name"
-            });
-            else if (updating && property.ImmutableAfterCreateRuleId is { } ruleId) violations.Add(new CheckResult {
+            if (!properties.TryGetValue(field, out var property))
+            {
+                violations.Add(new CheckResult {
+                    RuleId = "unknown_field", EntityType = entity, Location = ObjectLocation.Property(field),
+                    Message = "Expected a canonical model field name"
+                });
+                continue;
+            }
+            if (updating && property.ImmutableAfterCreateRuleId is { } ruleId) violations.Add(new CheckResult {
                 RuleId = ruleId, EntityType = entity, Location = ObjectLocation.Property(field),
                 Message = "Field is immutable after create"
             });

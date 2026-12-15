@@ -66,32 +66,31 @@ public sealed class OptimisticBusinessIdAllocator(
                         throw new SqlExecutorException(
                             $"Insert Business ID space for {scopeKey} failed", insertError);
                 }
+                await Task.Delay(1).ConfigureAwait(false);
+                continue;
             }
-            else
-            {
-                var current = AsUnsigned(rows[0]["current_value"], "current_value", scopeKey);
-                var version = AsUnsigned(rows[0]["version"], "version", scopeKey);
-                if (version == 0)
-                    throw new SqlExecutorException($"Invalid Business ID version for {scopeKey}");
-                if (current >= plan.MaximumSequence)
-                    throw new BusinessIdException(BusinessIdErrorCode.BusinessIdRangeExhausted,
-                        $"Business ID range exhausted for {scopeKey}");
-                var next = current + 1;
-                var changed = await transport.ExecuteSqlAsync(new CompiledQuery(
-                    $"UPDATE teaql_business_id_space SET current_value = {dialect.Placeholder(1)}, " +
-                    $"version = version + 1, updated_at = {dialect.Placeholder(2)} " +
-                    $"WHERE scope_key = {dialect.Placeholder(3)} AND version = {dialect.Placeholder(4)} " +
-                    $"AND current_value = {dialect.Placeholder(5)}",
-                    new List<Value> {
-                        new Value.U64Value(next), new Value.U64Value(updatedAt),
-                        new Value.TextValue(scopeKey), new Value.U64Value(version),
-                        new Value.U64Value(current)
-                    }));
-                if (changed == 1) return new BusinessIdAllocation(plan.Scope, next);
-                if (changed != 0)
-                    throw new SqlExecutorException(
-                        $"Business ID update for {scopeKey} changed {changed} rows");
-            }
+            var current = AsUnsigned(rows[0]["current_value"], "current_value", scopeKey);
+            var version = AsUnsigned(rows[0]["version"], "version", scopeKey);
+            if (version == 0)
+                throw new SqlExecutorException($"Invalid Business ID version for {scopeKey}");
+            if (current >= plan.MaximumSequence)
+                throw new BusinessIdException(BusinessIdErrorCode.BusinessIdRangeExhausted,
+                    $"Business ID range exhausted for {scopeKey}");
+            var next = current + 1;
+            var changed = await transport.ExecuteSqlAsync(new CompiledQuery(
+                $"UPDATE teaql_business_id_space SET current_value = {dialect.Placeholder(1)}, " +
+                $"version = version + 1, updated_at = {dialect.Placeholder(2)} " +
+                $"WHERE scope_key = {dialect.Placeholder(3)} AND version = {dialect.Placeholder(4)} " +
+                $"AND current_value = {dialect.Placeholder(5)}",
+                new List<Value> {
+                    new Value.U64Value(next), new Value.U64Value(updatedAt),
+                    new Value.TextValue(scopeKey), new Value.U64Value(version),
+                    new Value.U64Value(current)
+                }));
+            if (changed == 1) return new BusinessIdAllocation(plan.Scope, next);
+            if (changed != 0)
+                throw new SqlExecutorException(
+                    $"Business ID update for {scopeKey} changed {changed} rows");
             await Task.Delay(1).ConfigureAwait(false);
         }
         throw new BusinessIdException(

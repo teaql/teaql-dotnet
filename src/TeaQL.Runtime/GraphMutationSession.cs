@@ -52,13 +52,15 @@ public sealed partial class GraphMutationSession
         RequireActive();
         if (parent != null && !_scopes.Contains(parent))
             throw new InvalidOperationException("GRAPH_SCOPE_OWNER_MISMATCH");
-        MutationTraceScope scope;
-        if (parent == null) scope = new(entity, id, Intent.Comment);
-        else
+        if (parent == null)
         {
-            try { scope = new(entity, id, new MutationIntent(localReason).Comment, parent); }
-            catch (RequestIntentException) { return parent; }
+            var root = new MutationTraceScope(entity, id, Intent.Comment);
+            _scopes.Add(root);
+            return root;
         }
+        MutationTraceScope scope;
+        try { scope = new(entity, id, new MutationIntent(localReason).Comment, parent); }
+        catch (RequestIntentException) { return parent; }
         _scopes.Add(scope);
         return scope;
     }
@@ -109,8 +111,12 @@ public sealed partial class GraphMutationSession
     public void AcceptSavedState(Action action)
     {
         RequireActive();
-        if (HasOuterTransaction) _readback.Add(action);
-        else AfterCommit(action);
+        if (HasOuterTransaction)
+        {
+            _readback.Add(action);
+            return;
+        }
+        AfterCommit(action);
     }
 
     internal void StageSavedState()

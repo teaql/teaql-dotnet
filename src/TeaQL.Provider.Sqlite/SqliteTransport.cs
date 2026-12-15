@@ -381,65 +381,65 @@ public class SqliteTransport : IStreamingSqlTransport, IAutomaticMutationTransac
         }
 
         if (fieldType == typeof(long))
-        {
-            long v = reader.GetInt64(i);
-            if (typeName == "BOOLEAN" || typeName == "BOOL") return new Value.BoolValue(v != 0);
-            if (typeName == "TIMESTAMP" || typeName == "DATETIME") return new Value.TimestampValue(v);
-            if (typeName == "NUMERIC" || typeName == "DECIMAL")
-                throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
-            return new Value.I64Value(v);
-        }
-        else if (fieldType == typeof(double))
-        {
-            if (typeName == "NUMERIC" || typeName == "DECIMAL")
-                throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
-            var number = reader.GetDouble(i);
-            if (!double.IsFinite(number))
-                throw new FormatException($"Non-finite SQLite Float/Double in column {reader.GetName(i)}.");
-            return new Value.F64Value(number);
-        }
-        else if (fieldType == typeof(string))
-        {
-            var str = reader.GetString(i);
-            if (typeName == "TIME" || typeName == "TEAQL_TIME_TEXT")
-            {
-                if (TimeSpan.TryParseExact(str, "c", CultureInfo.InvariantCulture, out var wallClock)
-                    && wallClock >= TimeSpan.Zero && wallClock < TimeSpan.FromDays(1))
-                    return new Value.TimeValue(wallClock);
-                throw new FormatException($"Invalid SQLite wall-clock Time in column {reader.GetName(i)}.");
-            }
-            if (typeName == "NUMERIC" || typeName == "DECIMAL")
-            {
-                throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
-            }
-            else if (typeName == "JSON")
-            {
-                return new Value.JsonValue(System.Text.Json.Nodes.JsonNode.Parse(str));
-            }
-            else if (typeName == "DATE")
-            {
-                if (System.DateTime.TryParse(str, out var dt))
-                    return new Value.DateValue(dt);
-            }
-            else if (typeName == "TIMESTAMP" || typeName == "DATETIME")
-            {
-                if (long.TryParse(str, out var ms))
-                    return new Value.TimestampValue(ms);
-                if (System.DateTime.TryParse(str, out var dt))
                 {
-                    var ms2 = new System.DateTimeOffset(dt).ToUnixTimeMilliseconds();
-                    return new Value.TimestampValue(ms2);
+                    long v = reader.GetInt64(i);
+                    if (typeName == "BOOLEAN" || typeName == "BOOL") return new Value.BoolValue(v != 0);
+                    if (typeName == "TIMESTAMP" || typeName == "DATETIME") return new Value.TimestampValue(v);
+                    if (typeName == "NUMERIC" || typeName == "DECIMAL")
+                        throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
+                    return new Value.I64Value(v);
                 }
-            }
+                if (fieldType == typeof(double))
+                {
+                    if (typeName == "NUMERIC" || typeName == "DECIMAL")
+                        throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
+                    var number = reader.GetDouble(i);
+                    if (!double.IsFinite(number))
+                        throw new FormatException($"Non-finite SQLite Float/Double in column {reader.GetName(i)}.");
+                    return new Value.F64Value(number);
+                }
+                if (fieldType == typeof(string))
+                {
+                    var str = reader.GetString(i);
+                    if (typeName == "TIME" || typeName == "TEAQL_TIME_TEXT")
+                    {
+                        if (TimeSpan.TryParseExact(str, "c", CultureInfo.InvariantCulture, out var wallClock)
+                            && wallClock >= TimeSpan.Zero && wallClock < TimeSpan.FromDays(1))
+                            return new Value.TimeValue(wallClock);
+                        throw new FormatException($"Invalid SQLite wall-clock Time in column {reader.GetName(i)}.");
+                    }
+                    if (typeName == "NUMERIC" || typeName == "DECIMAL")
+                    {
+                        throw new InvalidOperationException("Legacy SQLite NUMERIC Decimal data may have lost precision; migrate the column to TEAQL_DECIMAL_TEXT.");
+                    }
+                    if (typeName == "JSON")
+                    {
+                        return new Value.JsonValue(System.Text.Json.Nodes.JsonNode.Parse(str));
+                    }
+                    if (typeName == "DATE")
+                    {
+                        if (System.DateTime.TryParse(str, out var dt))
+                            return new Value.DateValue(dt);
+                    }
+                    if (typeName == "TIMESTAMP" || typeName == "DATETIME")
+                    {
+                        if (long.TryParse(str, out var ms))
+                            return new Value.TimestampValue(ms);
+                        if (System.DateTime.TryParse(str, out var dt))
+                        {
+                            var ms2 = new System.DateTimeOffset(dt).ToUnixTimeMilliseconds();
+                            return new Value.TimestampValue(ms2);
+                        }
+                    }
             
-            // Try to infer
-            if (System.DateTime.TryParseExact(str, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var inferredDate))
-            {
-                return new Value.DateValue(inferredDate);
-            }
+                    // Try to infer
+                    if (System.DateTime.TryParseExact(str, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var inferredDate))
+                    {
+                        return new Value.DateValue(inferredDate);
+                    }
             
-            return new Value.TextValue(str);
-        }
+                    return new Value.TextValue(str);
+                }
         
         var obj = reader.GetValue(i);
         if (obj is int intVal) return new Value.I64Value(intVal);

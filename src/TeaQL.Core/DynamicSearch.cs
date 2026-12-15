@@ -84,12 +84,17 @@ public static partial class DynamicSearch
                     if (kind == "unsupported") throw Invalid("Unsupported known-field type");
                     if (op == "$contains" && kind != "string")
                         throw Invalid("String operator requires a string field");
-                    if (value.ValueKind == JsonValueKind.Array)
+                    void ValidateFilterValue()
                     {
-                        if (op is not ("$in" or "$notIn")) throw Invalid("Unexpected search value list");
-                        foreach (var item in value.EnumerateArray()) ValidateScalar(item, kind);
+                        if (value.ValueKind == JsonValueKind.Array)
+                        {
+                            if (op is not ("$in" or "$notIn")) throw Invalid("Unexpected search value list");
+                            foreach (var item in value.EnumerateArray()) ValidateScalar(item, kind);
+                            return;
+                        }
+                        ValidateScalar(value, kind);
                     }
-                    else ValidateScalar(value, kind);
+                    ValidateFilterValue();
                     resultFilters.Add(new(property.Name, op, value.Clone()));
                 }
             if (orders.ValueKind == JsonValueKind.Array)
@@ -103,8 +108,12 @@ public static partial class DynamicSearch
                     var path = field.GetString()!;
                     var kind = FieldType(path, entity, models);
                     if (kind == "unsupported") throw Invalid("Unsupported known-field type");
-                    if (kind == null) warnings.Add(new(entity, "ORDER_BY", path));
-                    else resultOrders.Add(new(path, direction.GetString()!));
+                    if (kind == null)
+                    {
+                        warnings.Add(new(entity, "ORDER_BY", path));
+                        continue;
+                    }
+                    resultOrders.Add(new(path, direction.GetString()!));
                 }
             Emit(warnings, warn);
             return new(resultFilters.AsReadOnly(), resultOrders.AsReadOnly(), warnings.AsReadOnly());
@@ -175,7 +184,13 @@ public static partial class DynamicSearch
     private static void Emit(IEnumerable<DynamicSearchWarning> warnings, Action<DynamicSearchWarning>? warn)
     {
         foreach (var warning in warnings)
-            if (warn != null) warn(warning);
-            else Console.Error.WriteLine(JsonSerializer.Serialize(warning with { FieldPath = "<omitted>" }));
+        {
+            if (warn != null)
+            {
+                warn(warning);
+                continue;
+            }
+            Console.Error.WriteLine(JsonSerializer.Serialize(warning with { FieldPath = "<omitted>" }));
+        }
     }
 }

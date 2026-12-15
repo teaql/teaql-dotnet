@@ -76,8 +76,12 @@ public static class EntityQueryProperties
                 var field = entity.EntityJsonSchema.QueryField(relation.Name);
                 if (field?.Kind is not (EntityJsonKind.Reference or EntityJsonKind.Many)) continue;
                 if (field is null || !loaded.TryGetValue(field.Key, out var value) || value is null) continue;
-                if (field.Kind == EntityJsonKind.Reference && value is IEntityJsonDocument child) Visit(child, relation.Query, depth + 1);
-                else if (field.Kind == EntityJsonKind.Many && value is IEnumerable children && value is not string)
+                if (field.Kind == EntityJsonKind.Reference && value is IEntityJsonDocument child)
+                {
+                    Visit(child, relation.Query, depth + 1);
+                    continue;
+                }
+                if (field.Kind == EntityJsonKind.Many && value is IEnumerable children && value is not string)
                     foreach (var item in children) if (item is IEntityJsonDocument document) Visit(document, relation.Query, depth + 1);
             }
         }

@@ -31,8 +31,12 @@ internal static class CheckerPrivacy
         {
             var result = prepared[index];
             result.Message = Scrub(result.Message, secrets);
-            if (natural != null) CheckerMessages.Render(natural, result, secrets, automatic[index], seen, origin);
-            else catalog.TranslatePrepared(result, locale, secrets);
+            if (natural != null)
+            {
+                CheckerMessages.Render(natural, result, secrets, automatic[index], seen, origin);
+                continue;
+            }
+            catalog.TranslatePrepared(result, locale, secrets);
         }
         return results;
     }
@@ -238,9 +242,17 @@ internal static class CheckerPrivacy
     }
     private static void Strings(object? value, HashSet<string> output)
     {
-        if (value is string text) { if (text.Length != 0) output.Add(text); }
-        else if (value is IDictionary<string, object?> map) foreach (var item in map.Values) Strings(item, output);
-        else if (value is IList<object?> list) foreach (var item in list) Strings(item, output);
+        if (value is string text)
+        {
+            if (text.Length != 0) output.Add(text);
+            return;
+        }
+        if (value is IDictionary<string, object?> map)
+        {
+            foreach (var item in map.Values) Strings(item, output);
+            return;
+        }
+        if (value is IList<object?> list) foreach (var item in list) Strings(item, output);
     }
     internal static string? Scrub(string? text, IEnumerable<string> secrets)
     {

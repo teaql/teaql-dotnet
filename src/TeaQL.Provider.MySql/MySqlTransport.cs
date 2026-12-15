@@ -204,8 +204,12 @@ public class MySqlTransport : IStreamingSqlTransport, IAutomaticMutationTransact
         foreach (var spec in specs)
         {
             var existing = await IndexShapeAsync(spec);
-            if (existing == null) missing.Add(spec);
-            else if (!existing.Value)
+            if (existing == null)
+            {
+                missing.Add(spec);
+                continue;
+            }
+            if (!existing.Value)
                 throw new InvalidOperationException($"Existing MySQL index {spec.Name} on {spec.Table} has an incompatible shape");
         }
 

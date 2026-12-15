@@ -112,8 +112,9 @@ public sealed class CheckerMessagePresentation
             {
                 var field = entity != null && entity.Fields.TryGetValue(property.Name, out var found) ? found : null;
                 entity = model.Entity(field?.Target); steps.Add((property.Name, field, []));
+                continue;
             }
-            else if (segment is ObjectLocationSegment.Index index)
+            if (segment is ObjectLocationSegment.Index index)
             {
                 if (index.Value < 0) throw CheckerMessageJson.Invalid();
                 if (steps.Count == 0) { steps.Add((null, null, [])); unusual = true; }
@@ -145,8 +146,12 @@ public sealed class CheckerMessagePresentation
         foreach (var step in _steps.Take(count))
         {
             var relation = step.Identity != null ? Label(step) : root;
-            if (step.Indices.Count == 0) owners.Add(catalog.Reference(locale, relation));
-            else for (var i = 0; i < step.Indices.Count; i++)
+            if (step.Indices.Count == 0)
+            {
+                owners.Add(catalog.Reference(locale, relation));
+                continue;
+            }
+            for (var i = 0; i < step.Indices.Count; i++)
             {
                 var classifier = step.Field != null && step.Field.Classifiers.TryGetValue(locale, out var custom) ? custom
                     : locale is TeaQLLocale.ChineseSimplified or TeaQLLocale.ChineseTraditional ? "项" : "";

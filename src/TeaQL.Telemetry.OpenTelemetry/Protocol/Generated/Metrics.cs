@@ -2602,7 +2602,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Sum {
-      get { if ((_hasBits0 & 1) != 0) { return sum_; } else { return 0D; } }
+      get { if ((_hasBits0 & 1) != 0) { return sum_; } return 0D; }
       set {
         _hasBits0 |= 1;
         sum_ = value;
@@ -2705,7 +2705,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Min {
-      get { if ((_hasBits0 & 2) != 0) { return min_; } else { return 0D; } }
+      get { if ((_hasBits0 & 2) != 0) { return min_; } return 0D; }
       set {
         _hasBits0 |= 2;
         min_ = value;
@@ -2730,7 +2730,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Max {
-      get { if ((_hasBits0 & 4) != 0) { return max_; } else { return 0D; } }
+      get { if ((_hasBits0 & 4) != 0) { return max_; } return 0D; }
       set {
         _hasBits0 |= 4;
         max_ = value;
@@ -3103,7 +3103,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Sum {
-      get { if ((_hasBits0 & 1) != 0) { return sum_; } else { return 0D; } }
+      get { if ((_hasBits0 & 1) != 0) { return sum_; } return 0D; }
       set {
         _hasBits0 |= 1;
         sum_ = value;
@@ -3234,7 +3234,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Min {
-      get { if ((_hasBits0 & 2) != 0) { return min_; } else { return 0D; } }
+      get { if ((_hasBits0 & 2) != 0) { return min_; } return 0D; }
       set {
         _hasBits0 |= 2;
         min_ = value;
@@ -3259,7 +3259,7 @@ namespace OpenTelemetry.Proto.Metrics.V1 {
     /// </summary>
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     public double Max {
-      get { if ((_hasBits0 & 4) != 0) { return max_; } else { return 0D; } }
+      get { if ((_hasBits0 & 4) != 0) { return max_; } return 0D; }
       set {
         _hasBits0 |= 4;
         max_ = value;

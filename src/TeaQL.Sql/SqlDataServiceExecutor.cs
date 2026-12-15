@@ -52,11 +52,24 @@ public class SqlDataServiceExecutor : IDataService, ITransactionExecutor, IStrea
         if (Transport is ISchemaCompatibilityVerifier verifier)
             await verifier.VerifySchemaCompatibilityAsync(Dialect, entity);
         if (Transport is ISchemaIndexInstaller installer)
+        {
             await installer.EnsureSchemaIndexesAsync(Dialect, entity);
-        else
-            foreach (var statement in Dialect.SchemaIndexesSqls(entity))
-                await Transport.ExecuteSqlAsync(new CompiledQuery(statement, new List<Value>()));
+            return new SchemaResult { Changed = true };
+        }
+        foreach (var statement in Dialect.SchemaIndexesSqls(entity))
+            await Transport.ExecuteSqlAsync(new CompiledQuery(statement, new List<Value>()));
         return new SchemaResult { Changed = true };
+    }
+
+    internal static async Task AllocateOrReserveIdAsync(InsertMutationRequest insert,
+        string field, string entity, IInternalIdAllocator allocator)
+    {
+        if (insert.Command.Values.TryGetValue(field, out var explicitId))
+        {
+            await allocator.EnsureIdFloorAsync(entity, OptimisticIdSpace.Floor(explicitId, entity));
+            return;
+        }
+        insert.Command.Values[field] = new Value.U64Value(await allocator.NextIdAsync(entity));
     }
 
     public async Task<QueryResult> QueryAsync(QueryRequest request)
@@ -141,12 +154,8 @@ public class SqlDataServiceExecutor : IDataService, ITransactionExecutor, IStrea
 
         if (request is InsertMutationRequest allocationInsert && entityDesc.IdProperty() is { } allocationId)
         {
-            if (!allocationInsert.Command.Values.TryGetValue(allocationId.Name, out var explicitId))
-                allocationInsert.Command.Values[allocationId.Name] = new Value.U64Value(
-                    await (request.InternalIdAllocator ?? this).NextIdAsync(entityName));
-            else
-                await (request.InternalIdAllocator ?? this).EnsureIdFloorAsync(
-                    entityName, OptimisticIdSpace.Floor(explicitId, entityName));
+            await SqlDataServiceExecutor.AllocateOrReserveIdAsync(allocationInsert, allocationId.Name,
+                entityName, request.InternalIdAllocator ?? this);
         }
         if (request is InsertMutationRequest versionedInsert && entityDesc.VersionProperty() is { } insertVersion
             && !versionedInsert.Command.Values.ContainsKey(insertVersion.Name))
@@ -349,8 +358,16 @@ internal static class RelationQueryLoader
                     derived.CaptureRelationKeys = rows =>
                         childKeys.AddRange(SnapshotKeys(rows, relation.ForeignKeyValue));
                     var childResult = await queryAsync(derived);
-                    if (executionQuery.Key is { } key) facetsByKey[key] = childResult.Facets;
-                    else emptyFacets = childResult.Facets;
+                    void StoreFacets()
+                    {
+                        if (executionQuery.Key is { } key)
+                        {
+                            facetsByKey[key] = childResult.Facets;
+                            return;
+                        }
+                        emptyFacets = childResult.Facets;
+                    }
+                    StoreFacets();
                     foreach (var child in childResult.Rows)
                         foreach (var facet in childResult.Facets)
                             child.QueryFacets[facet.Key] = facet.Value;
@@ -363,6 +380,7 @@ internal static class RelationQueryLoader
                 Attach(parents, childRows, load.Name, relation, localKeys, childKeys, facetsByKey, emptyFacets);
             }
             if (request.RelationLoadObserver is { } observer)
+            {
                 await observer.ObserveAsync(request.Query.Entity, load.Name,
                     new Dictionary<string, object>
                     {
@@ -372,8 +390,9 @@ internal static class RelationQueryLoader
                         ["teaql.relation.selected_plan"] = selectedPlan,
                         ["teaql.relation.probe_count"] = probeCount
                     }, LoadAndAttach);
-            else
-                await LoadAndAttach();
+                continue;
+            }
+            await LoadAndAttach();
         }
     }
 
@@ -462,14 +481,12 @@ internal static class RelationQueryLoader
             {
                 var innerAlias = query.AggregateItems.Count > 0 ? query.AggregateItems[0].Alias : aggregate.Alias;
                 parent[aggregate.Alias] = row.TryGetValue(innerAlias, out var value) ? value : new Value.NullValue();
+                continue;
             }
-            else
-            {
-                var values = new Record();
-                foreach (var pair in row)
-                    if (pair.Key != relation.ForeignKeyValue) values[pair.Key] = pair.Value;
-                parent[aggregate.Alias] = new Value.ObjectValue(values);
-            }
+            var values = new Record();
+            foreach (var pair in row)
+                if (pair.Key != relation.ForeignKeyValue) values[pair.Key] = pair.Value;
+            parent[aggregate.Alias] = new Value.ObjectValue(values);
         }
     }
 
@@ -620,12 +637,8 @@ public class SqlDataServiceTransaction : ITransaction, IStreamQueryExecutor, IId
 
         if (request is InsertMutationRequest allocationInsert && entityDesc.IdProperty() is { } allocationId)
         {
-            if (!allocationInsert.Command.Values.TryGetValue(allocationId.Name, out var explicitId))
-                allocationInsert.Command.Values[allocationId.Name] = new Value.U64Value(
-                    await (request.InternalIdAllocator ?? this).NextIdAsync(entityName));
-            else
-                await (request.InternalIdAllocator ?? this).EnsureIdFloorAsync(
-                    entityName, OptimisticIdSpace.Floor(explicitId, entityName));
+            await SqlDataServiceExecutor.AllocateOrReserveIdAsync(allocationInsert, allocationId.Name,
+                entityName, request.InternalIdAllocator ?? this);
         }
         if (request is InsertMutationRequest versionedInsert && entityDesc.VersionProperty() is { } insertVersion
             && !versionedInsert.Command.Values.ContainsKey(insertVersion.Name))

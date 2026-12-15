@@ -17,11 +17,9 @@ public static class Naming
                     outBuilder.Append('_');
                 }
                 outBuilder.Append(char.ToLowerInvariant(ch));
+                continue;
             }
-            else
-            {
-                outBuilder.Append(ch);
-            }
+            outBuilder.Append(ch);
         }
         outBuilder.Append("_data");
         return outBuilder.ToString();

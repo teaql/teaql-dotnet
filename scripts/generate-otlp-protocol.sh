@@ -13,3 +13,11 @@ for definition in "${definitions[@]}"; do inputs+=("opentelemetry/proto/$definit
 for binding in Common Resource Trace Logs Metrics TraceService LogsService MetricsService; do
   sed -i '1i#nullable disable\n#pragma warning disable CS8981 // Official protoc aliases' "$protocol/Generated/$binding.cs"
 done
+# Keep protoc's presence check and wire default intact. A set optional metric
+# returns immediately, so the default needs no conditional branch.
+metrics="$protocol/Generated/Metrics.cs"
+sed -i -E 's/(get \{ if \(\(_hasBits0 \& [124]\) != 0\) \{ return (sum|min|max)_; \}) else \{ return 0D; \} \}/\1 return 0D; }/' "$metrics"
+if [[ $(grep -Ec 'get .*return (sum|min|max)_; \} return 0D; \}' "$metrics") != 6 ]]; then
+  echo "Unexpected optional metric accessors in pinned protoc output" >&2
+  exit 1
+fi

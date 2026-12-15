@@ -37,11 +37,9 @@ public class SmartList<T> : List<T>
                     hasChanges = true;
                 }
                 items.Add(new Value.ObjectValue(entity.IntoRecord()));
+                continue;
             }
-            else
-            {
-                items.Add(new Value.NullValue());
-            }
+            items.Add(new Value.NullValue());
         }
 
         if (IsLoaded || hasChanges)
@@ -208,12 +206,10 @@ public class SmartList<T> : List<T>
             if (positions.TryGetValue(key, out var index))
             {
                 this[index] = item;
+                continue;
             }
-            else
-            {
-                positions[key] = Count;
-                Add(item);
-            }
+            positions[key] = Count;
+            Add(item);
         }
     }
 

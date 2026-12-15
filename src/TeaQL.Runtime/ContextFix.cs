@@ -77,8 +77,12 @@ public static class ContextFix
         {
             if (Values(Request) is not { } values) return;
             foreach (var field in Fields) {
-                if (_before.TryGetValue(field.Name, out var value)) values[field.Name] = LoadedScalarSnapshot.CopyValue(value);
-                else values.Remove(field.Name);
+                if (_before.TryGetValue(field.Name, out var value))
+                {
+                    values[field.Name] = LoadedScalarSnapshot.CopyValue(value);
+                    continue;
+                }
+                values.Remove(field.Name);
             }
         }
         internal void Complete() => _completed = true;

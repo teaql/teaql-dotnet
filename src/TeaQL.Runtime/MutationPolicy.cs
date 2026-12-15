@@ -239,31 +239,33 @@ public sealed class MutationPolicyRuntimeState
     internal IDisposable EnterMutation(UserContext context, MutationRequest request)
     {
         var previous = _active.Value;
-        if (_graphActive)
+        void ActivatePolicy()
         {
-            // AsyncLocal changes in one awaited mutation do not flow back to
-            // the caller. Keep the reviewed plan on the graph and reactivate
-            // its snapshot in each mutation's execution context.
-            if (_graphSnapshot == null)
+            if (_graphActive)
             {
-                if (Registry != null && _preflight.Count == 0)
-                    throw new MutationPolicyException(
-                        "Customer mutation policy requires complete graph preflight before provider mutation");
-                var plan = _preflight.Count == 0
-                    ? BuildPlan(context, ToOperations(request), RootEntityName(request), FirstComment(request))
-                    : BuildPlan(context, _preflight.ToArray(), _preflightRootEntity!, _preflightAuditReason);
-                _graphSnapshot = Review(context, plan);
+                // AsyncLocal changes in one awaited mutation do not flow back to
+                // the caller. Keep the reviewed plan on the graph and reactivate
+                // its snapshot in each mutation's execution context.
+                if (_graphSnapshot == null)
+                {
+                    if (Registry != null && _preflight.Count == 0)
+                        throw new MutationPolicyException(
+                            "Customer mutation policy requires complete graph preflight before provider mutation");
+                    var plan = _preflight.Count == 0
+                        ? BuildPlan(context, ToOperations(request), RootEntityName(request), FirstComment(request))
+                        : BuildPlan(context, _preflight.ToArray(), _preflightRootEntity!, _preflightAuditReason);
+                    _graphSnapshot = Review(context, plan);
+                }
+                _active.Value = _graphSnapshot;
+                return;
             }
-            _active.Value = _graphSnapshot;
-        }
-        else
-        {
             _active.Value = Review(context, BuildPlan(
                 context,
                 ToOperations(request),
                 RootEntityName(request),
                 FirstComment(request)));
         }
+        ActivatePolicy();
         return new DelegateDisposable(() => _active.Value = previous);
     }
 
@@ -277,15 +279,16 @@ public sealed class MutationPolicyRuntimeState
         MutationPolicyIdentity? identity;
         MutationPolicyApprovalStatus approval;
         IReadOnlyList<string> warnings;
-        if (policy == null)
+        void ReviewPolicy()
         {
-            source = MutationPolicySource.GeneratedDefault;
-            identity = null;
-            approval = MutationPolicyApprovalStatus.NotApplicable;
-            warnings = Array.AsReadOnly(new[] { MutationPolicyWarnings.MissingPolicy });
-        }
-        else
-        {
+            if (policy == null)
+            {
+                source = MutationPolicySource.GeneratedDefault;
+                identity = null;
+                approval = MutationPolicyApprovalStatus.NotApplicable;
+                warnings = Array.AsReadOnly(new[] { MutationPolicyWarnings.MissingPolicy });
+                return;
+            }
             identity = policy.Identity;
             var decision = policy.Review(context, ClonePlan(plan));
             if (decision.Verdict == MutationVerdict.Deny)
@@ -300,6 +303,7 @@ public sealed class MutationPolicyRuntimeState
                 ? Array.Empty<string>()
                 : Array.AsReadOnly(new[] { MutationPolicyWarnings.MissingApproval });
         }
+        ReviewPolicy();
 
         var operations = plan.Operations.Select(operation => new MutationOperationSummary(
             operation.Kind,

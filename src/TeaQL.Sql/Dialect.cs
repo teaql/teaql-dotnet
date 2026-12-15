@@ -117,8 +117,9 @@ public abstract class SqlDialect
                 var idCol = entity.Properties.FirstOrDefault(candidate => candidate.IsId)?.ColumnNameString ?? "id";
                 specs.Add(new SchemaIndexSpec(idxName, entity.TableNameValue,
                     new[] { new SchemaIndexColumn(p.ColumnNameString), new SchemaIndexColumn(idCol, true) }));
+                continue;
             }
-            else if (p.Name.EndsWith("Time") || p.Name.EndsWith("_time") ||
+            if (p.Name.EndsWith("Time") || p.Name.EndsWith("_time") ||
                 p.Name == "create_time" || p.Name == "update_time")
             {
                 var idxName = $"IDX_{tableNameUpper}_{p.ColumnNameString.ToUpperInvariant()}";
@@ -526,12 +527,17 @@ public abstract class SqlDialect
 
             var predicates = new List<string> { $"{QuoteIdent(idProperty.ColumnNameString)} = {Placeholder(paramsList.Count)}" };
 
-            if (command.ExpectedVersionValue.HasValue)
+            void AddVersionPredicate()
             {
-                SqlLogBindings.AddField(paramsList, entity, versionProperty, new Value.I64Value(command.ExpectedVersionValue.Value));
-                predicates.Add($"{QuoteIdent(versionProperty.ColumnNameString)} = {Placeholder(paramsList.Count)}");
+                if (command.ExpectedVersionValue.HasValue)
+                {
+                    SqlLogBindings.AddField(paramsList, entity, versionProperty, new Value.I64Value(command.ExpectedVersionValue.Value));
+                    predicates.Add($"{QuoteIdent(versionProperty.ColumnNameString)} = {Placeholder(paramsList.Count)}");
+                    return;
+                }
+                predicates.Add($"{QuoteIdent(versionProperty.ColumnNameString)} >= 1");
             }
-            else predicates.Add($"{QuoteIdent(versionProperty.ColumnNameString)} >= 1");
+            AddVersionPredicate();
             AppendMutationGuards(entity, command.Guards, predicates, paramsList);
 
             var sqlSoft = $"UPDATE {QuoteIdent(entity.TableNameValue)} SET {QuoteIdent(versionProperty.ColumnNameString)} = {Placeholder(1)} WHERE {string.Join(" AND ", predicates)}";
@@ -898,11 +904,8 @@ public abstract class SqlDialect
             }
             return $"({lhs} {operatorSql} ({string.Join(", ", placeholders)}))";
         }
-        else
-        {
-            var rhs = CompileExpr(entity, right, paramsList);
-            return $"({lhs} {operatorSql} ({rhs}))";
-        }
+        var rhs = CompileExpr(entity, right, paramsList);
+        return $"({lhs} {operatorSql} ({rhs}))";
     }
 
     public virtual string CompileProjection(EntityDescriptor entity, SelectQuery query, List<Value> paramsList)

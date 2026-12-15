@@ -207,8 +207,12 @@ public sealed class EntityRoot
                 ClearEntity(key);
                 _originalVersions.TryRemove(key, out _);
                 Import(entry);
-                if (deleted) MarkAsDeleted(key);
-                else if (!entry.Deleted)
+                if (deleted)
+                {
+                    MarkAsDeleted(key);
+                    return;
+                }
+                if (!entry.Deleted)
                     foreach (var (field, value) in later) Set(key, field, value);
             }
         };

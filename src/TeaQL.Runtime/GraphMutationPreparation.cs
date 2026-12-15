@@ -206,8 +206,9 @@ public sealed partial class GraphMutationSession
             // whole plan once before its first write, not once per operation.
             ValidatePreparedGraphBeforeCommit();
             _preparedWriteAdmitted = true;
+            return;
         }
-        else ValidatePreparedLedgerUnchanged(prepared, identitiesBound: true);
+        ValidatePreparedLedgerUnchanged(prepared, identitiesBound: true);
     }
 
     internal void ValidatePreparedGraphBeforeCommit()

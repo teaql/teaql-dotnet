@@ -60,16 +60,24 @@ internal static class OtlpAcknowledgement
         while ((tag = input.ReadTag()) != 0) {
             var field = tag >> 3; var wire = tag & 7;
             if (wire is 3 or 4 or 6 or 7) throw new FormatException("invalid-ack-wire");
-            if (field == 1) {
+            if (field == 1)
+            {
                 if (wire != (partial ? 0u : 2u)) throw new FormatException("invalid-ack-wire");
-                if (partial) _ = input.ReadInt64();
-                else ValidateKnownWires(input.ReadBytes().ToByteArray(), partial: true);
+                if (partial)
+                {
+                    _ = input.ReadInt64();
+                    continue;
+                }
+                ValidateKnownWires(input.ReadBytes().ToByteArray(), partial: true);
+                continue;
             }
-            else if (partial && field == 2) {
+            if (partial && field == 2)
+            {
                 if (wire != 2) throw new FormatException("invalid-ack-wire");
                 _ = StrictUtf8.GetCharCount(input.ReadBytes().Span);
+                continue;
             }
-            else input.SkipLastField();
+            input.SkipLastField();
         }
     }
 }

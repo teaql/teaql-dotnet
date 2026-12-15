@@ -206,8 +206,9 @@ public record SelectQuery
     public SelectQuery AndFilter(object filter)
     {
         if (filter is Expr expression) return AndFilter(expression);
-        if (filter is FilterExpression generated) Filters.Add(generated);
-        else throw new ArgumentException("Filter must be a TeaQL expression", nameof(filter));
+        if (filter is not FilterExpression generated)
+            throw new ArgumentException("Filter must be a TeaQL expression", nameof(filter));
+        Filters.Add(generated);
         return this;
     }
 

@@ -363,12 +363,15 @@ namespace TeaQL.TfpEndpoint
             void Visit(JsonElement value)
             {
                 if (value.ValueKind == JsonValueKind.Object)
+                {
                     foreach (var property in value.EnumerateObject()) {
                         if (forbidden.Contains(property.Name)) throw new TfpEndpointException(
                             "TFP_POLICY_VIOLATION", "Client cannot provide server-owned field");
                         Visit(property.Value);
                     }
-                else if (value.ValueKind == JsonValueKind.Array)
+                    return;
+                }
+                if (value.ValueKind == JsonValueKind.Array)
                     foreach (var child in value.EnumerateArray()) Visit(child);
             }
             Visit(document.RootElement);

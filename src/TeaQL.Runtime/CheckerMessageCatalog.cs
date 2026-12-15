@@ -56,8 +56,9 @@ internal static class CheckerMessageJson
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var property in value.EnumerateObject())
             { if (!keys.Add(property.Name)) throw Invalid(); Unique(property.Value); }
+            return;
         }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) Unique(item);
+        if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) Unique(item);
     }
     internal static IReadOnlyDictionary<TKey, TValue> Freeze<TKey, TValue>(Dictionary<TKey, TValue> values) where TKey : notnull =>
         new ReadOnlyDictionary<TKey, TValue>(values);
@@ -111,10 +112,20 @@ public sealed class CheckerMessageCatalog
                     var shape = shapeEntry.Name switch { "one" => CheckerMessageShape.One, "two" => CheckerMessageShape.Two, "deep" => CheckerMessageShape.Deep, _ => throw CheckerMessageJson.Invalid() };
                     var allowed = new HashSet<string>(["field", "system", "input", "input_len", "unit"], StringComparer.Ordinal);
                     var required = new HashSet<string>(["field"], StringComparer.Ordinal);
-                    if (rule.Name is "checker.required" or "checker.invalid") allowed = ["field"];
-                    else if (rule.Name is "checker.min" or "checker.max") { allowed = ["field", "system", "input"]; required.Add("system"); }
-                    else if (rule.Name is "checker.minLength" or "checker.maxLength")
-                    { allowed = ["field", "system", "input_len", "unit"]; required.UnionWith(["system", "input_len", "unit"]); }
+                    switch (rule.Name)
+                    {
+                        case "checker.required" or "checker.invalid":
+                            allowed = ["field"];
+                            break;
+                        case "checker.min" or "checker.max":
+                            allowed = ["field", "system", "input"];
+                            required.Add("system");
+                            break;
+                        case "checker.minLength" or "checker.maxLength":
+                            allowed = ["field", "system", "input_len", "unit"];
+                            required.UnionWith(["system", "input_len", "unit"]);
+                            break;
+                    }
                     if (shape != CheckerMessageShape.One) { var owner = shape == CheckerMessageShape.Two ? "object" : "objectPath"; allowed.Add(owner); required.Add(owner); }
                     shapes[shape] = CheckerMessageTemplate.Compile(CheckerMessageJson.Text(shapeEntry.Value), allowed, required);
                 }

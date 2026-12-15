@@ -63,7 +63,7 @@ internal sealed class ExportHealthState
         if (count <= 0) return;
         bool first;
         lock (_gate) { var key = signal + ":" + reason; first = !_queueLosses.ContainsKey(key); _queueLosses[key] = _queueLosses.GetValueOrDefault(key) + count; }
-        if (reason == "queue_overflow") { if (signal == "traces") Interlocked.Add(ref _traceDrops, count); else Interlocked.Add(ref _logDrops, count); }
+        if (reason == "queue_overflow") { Interlocked.Add(ref (signal == "traces" ? ref _traceDrops : ref _logDrops), count); }
         if (first) TelemetryStartup.Notice($"TeaQL telemetry: {signal} loss={reason}; business outcome unchanged.");
     }
     internal void Failed(string signal, long count) {

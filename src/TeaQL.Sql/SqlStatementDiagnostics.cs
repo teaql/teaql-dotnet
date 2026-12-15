@@ -218,7 +218,8 @@ internal static class SqlStatementDiagnostics
                     current = new List<Record>();
                 }
             }
-            if (current.Count > 0)
+            bool hasFinalRows = current.Count > 0;
+            if (hasFinalRows)
             {
                 if (pending != null) {
                     delivered += pending.Count;
@@ -227,7 +228,7 @@ internal static class SqlStatementDiagnostics
                 delivered += current.Count;
                 yield return new StreamChunk { Rows = current, ChunkIndex = index, IsLast = true };
             }
-            else if (pending != null) {
+            if (!hasFinalRows && pending != null) {
                 delivered += pending.Count;
                 yield return new StreamChunk { Rows = pending, ChunkIndex = index, IsLast = true };
             }
@@ -252,7 +253,16 @@ internal static class SqlStatementDiagnostics
                     }
                 }
                 Record(request, Metadata(dialect, request, compiled, start, outcome, delivered, correlation: statement.Correlation));
-                if (outcome == "success") statement.Success(); else statement.Failure(terminalError ?? new OperationCanceledException());
+                void CompleteStatement()
+                {
+                    if (outcome == "success")
+                    {
+                        statement.Success();
+                        return;
+                    }
+                    statement.Failure(terminalError ?? new OperationCanceledException());
+                }
+                CompleteStatement();
             }
         }
     }

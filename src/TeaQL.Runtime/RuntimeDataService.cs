@@ -79,18 +79,18 @@ public sealed class RuntimeDataService : IStreamQueryExecutor
                 throw new InvalidOperationException("Exact entity count must be a non-negative integer without rounding");
             return total;
         }
-        QueryResult rows;
-        long total;
-        if (source.IdSetPagination != null)
+        async Task<(QueryResult Rows, long Total)> FetchPageAsync()
         {
-            rows = await QueryBranchAsync(request.WithQuery(source));
-            total = context.IdSetCountAccuracy == "EXACT" ? checked((long)context.IdSetCount) : await CountAsync();
+            if (source.IdSetPagination != null)
+            {
+                var pageRows = await QueryBranchAsync(request.WithQuery(source));
+                var rowCount = context.IdSetCountAccuracy == "EXACT" ? checked((long)context.IdSetCount) : await CountAsync();
+                return (pageRows, rowCount);
+            }
+            var count = await CountAsync();
+            return (await QueryBranchAsync(request.WithQuery(source)), count);
         }
-        else
-        {
-            total = await CountAsync();
-            rows = await QueryBranchAsync(request.WithQuery(source));
-        }
+        var (rows, total) = await FetchPageAsync();
         var page = new SmartList<Record>(rows.Rows) { TotalCount = total, Facets = rows.Facets };
         if (operation?.Alias != null) page.Aggregations[alias] = new Value.I64Value(total);
         return page;

@@ -72,16 +72,24 @@ public record BaseEntityData
         ulong id = 0;
         if (record.TryGetValue("id", out var idVal))
         {
-            if (idVal is Value.U64Value u) id = u.Value;
-            else if (idVal is Value.I64Value i && i.Value >= 0) id = (ulong)i.Value;
-            else if (idVal is not Value.NullValue) throw new EntityError("BaseEntity", "invalid id field");
+            id = idVal switch
+            {
+                Value.U64Value u => u.Value,
+                Value.I64Value i when i.Value >= 0 => (ulong)i.Value,
+                Value.NullValue => 0,
+                _ => throw new EntityError("BaseEntity", "invalid id field")
+            };
         }
 
         long version = 0;
         if (record.TryGetValue("version", out var vVal))
         {
-            if (vVal is Value.I64Value i) version = i.Value;
-            else if (vVal is not Value.NullValue) throw new EntityError("BaseEntity", "invalid version field");
+            version = vVal switch
+            {
+                Value.I64Value i => i.Value,
+                Value.NullValue => 0,
+                _ => throw new EntityError("BaseEntity", "invalid version field")
+            };
         }
 
         var dynamicRecord = new Record(record.Where(k => k.Key != "id" && k.Key != "version").ToDictionary(k => k.Key, k => k.Value));
