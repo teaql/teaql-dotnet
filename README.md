@@ -364,6 +364,7 @@ Request JSON is not allowed to replace those trusted capabilities.
 - [Context-owned Schema SPI example](examples/schema-customization/README.md)
 - [Context-owned internal ID allocator example](examples/internal-id-customization/README.md)
 - [Mutation Policy example](examples/mutation-policy)
+- [Case 008 · Four sales breakdowns per store with one typed query](examples/retail-stats-from/README.md)
 - [Facet example](examples/facet-trace/README.md)
 - [Trace Chain example](examples/trace-chain/README.md)
 - [Binary object storage and temporary S3 URLs](examples/object-storage/README.md)

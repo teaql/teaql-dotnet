@@ -52,6 +52,7 @@ public record RelationLoad(string Name, SelectQuery? Query = null)
 
 public record RelationAggregate(string RelationName, string Alias, SelectQuery Query, bool SingleResult)
 {
+    public bool IsStatsFrom { get; init; }
     [JsonIgnore] public QueryOperation? Operation { get; init; }
 }
 
@@ -123,6 +124,7 @@ public record SelectQuery
     public string? PartitionBy { get; set; }
     public List<Aggregate> AggregateItems { get; set; } = new();
     public List<string> GroupByItems { get; set; } = new();
+    public Dictionary<string, string> GroupByAliases { get; set; } = new();
     public List<RelationLoad> RelationLoads { get; set; } = new();
     public List<RelationAggregate> RelationAggregates { get; set; } = new();
     public AggregationCacheOptions? AggregationCache { get; set; }
@@ -263,6 +265,13 @@ public record SelectQuery
         return this;
     }
 
+    public SelectQuery GroupBy(string field, string alias)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(alias);
+        GroupByAliases.Add(field, alias);
+        return GroupBy(field);
+    }
+
     public SelectQuery Aggregate(Aggregate aggregate)
     {
         AggregateItems.Add(aggregate);
@@ -347,6 +356,22 @@ public record SelectQuery
 
     public SelectQuery ForwardRelationQuery(string name, string targetEntity, string localKey, SelectQuery query) =>
         RelationQuery(name, query);
+
+    /// <summary>Capture a complete child query, including filters, group keys and named measures.</summary>
+    public SelectQuery StatsFrom(string relation, string alias, SelectQuery child,
+        bool singleResult = false, QueryOperation? operation = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(alias);
+        if (alias.StartsWith('_') || RelationAggregates.Any(a => a.Alias == alias))
+            throw new ArgumentException("Reserved or duplicate statsFrom alias", nameof(alias));
+        var snapshot = child.CloneForExecution();
+        if (snapshot.AggregateItems.Count == 0) snapshot.CountField("id", alias);
+        if (singleResult && (snapshot.AggregateItems.Count != 1 || snapshot.GroupByItems.Count != 0))
+            throw new ArgumentException("Scalar statsFrom requires one ungrouped measure", nameof(child));
+        RelationAggregates.Add(new RelationAggregate(relation, alias, snapshot, singleResult)
+            { IsStatsFrom = true, Operation = operation });
+        return this;
+    }
 
     public SelectQuery RelationAggregate(string name, string targetEntity, string foreignKey, string alias, SelectQuery query, bool singleResult)
     {
@@ -457,7 +482,7 @@ public record SelectQuery
         count.diagnosticOrigin = source.diagnosticOrigin ?? source;
         count.Projection.Clear(); count.ExprProjection.Clear();
         count.RelationLoads.Clear(); count.RelationAggregates.Clear();
-        count.OrderByItems.Clear(); count.GroupByItems.Clear(); count.AggregateItems.Clear();
+        count.OrderByItems.Clear(); count.GroupByItems.Clear(); count.GroupByAliases.Clear(); count.AggregateItems.Clear();
         count.RawProjections.Clear(); count.DynamicProperties.Clear();
         count.ChildEnhancements.Clear(); count.ObjectGroupBys.Clear(); count.Facets.Clear();
         count.Slice = null; count.IdSetPagination = null; count.PartitionBy = null;
