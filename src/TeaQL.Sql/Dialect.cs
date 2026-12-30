@@ -676,6 +676,8 @@ public abstract class SqlDialect
         foreach (var field in groupsAndProj)
         {
             var column = ColumnSql(entity, field);
+            if (query.GroupByAliases.TryGetValue(field, out var alias))
+                column += $" AS {QuoteIdent(alias)}";
             if (!parts.Contains(column)) parts.Add(column);
         }
 

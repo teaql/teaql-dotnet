@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-expected=(business-id conformance context-derived expression-profiles facet-trace fix-e-alignment internal-id-customization mutation-policy natural-messages object-storage order-line-editor order-management runtime-logging scalar-type-probe schema-customization school-management security-foundations supplier-onboarding-i18n task_board trace-chain)
+expected=(business-id conformance context-derived expression-profiles facet-trace fix-e-alignment internal-id-customization mutation-policy natural-messages object-storage order-line-editor order-management retail-stats-from runtime-logging scalar-type-probe schema-customization school-management security-foundations supplier-onboarding-i18n task_board trace-chain)
 mapfile -t actual < <(find "$repo/examples" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort)
 if [[ "${actual[*]}" != "${expected[*]}" ]]; then
   echo "example inventory changed; update scripts/verify-examples.sh: ${actual[*]}" >&2
@@ -56,6 +56,7 @@ TEAQL_ORDER_EVIDENCE_DIR="$inventory_evidence/order-management" bash "$repo/exam
 TEAQL_TASK_BOARD_DB="$inventory_evidence/task-board.sqlite" dotnet run --property:TeaQLRuntimeSourceRoot="$runtime_source_root" --project "$repo/examples/task_board/dotnet-app-console/robot-task-board-service-console.csproj"
 TeaQLRuntimeSourceRoot="$runtime_source_root" bash "$repo/scripts/verify-trace-chain-example.sh"
 bash "$repo/examples/facet-trace/verify.sh"
+bash "$repo/examples/retail-stats-from/verify.sh"
 bash "$repo/examples/trace-chain/verify-standard-telemetry.sh"
 bash "$repo/examples/trace-chain/verify-standard-order.sh"
 node "$repo/scripts/verify-generated-fixtures.cjs"

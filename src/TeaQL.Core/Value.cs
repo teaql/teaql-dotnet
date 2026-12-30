@@ -65,6 +65,7 @@ public abstract record Value
         decimal item => new DecimalValue(item),
         TimeSpan item => new TimeValue(item),
         string item => new TextValue(item),
+        DateOnly item => new DateValue(item.ToDateTime(TimeOnly.MinValue)),
         DateTime item => new TimestampValue(new DateTimeOffset(item).ToUnixTimeMilliseconds()),
         DateTimeOffset item => new TimestampValue(item.ToUnixTimeMilliseconds()),
         Record item => new ObjectValue(item),

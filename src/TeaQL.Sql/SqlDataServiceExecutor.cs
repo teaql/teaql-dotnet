@@ -66,6 +66,7 @@ public class SqlDataServiceExecutor : IDataService, ITransactionExecutor, IStrea
         var entityDesc = SchemaProvider.GetEntity(request.Query.Entity)
             ?? throw new SqlExecutorException($"SQL compile error: unknown entity {request.Query.Entity}");
 
+        RelationQueryLoader.ValidateStatistics(request.Query, entityDesc);
         CompiledQuery compiled;
         try
         {
@@ -402,8 +403,20 @@ internal static class RelationQueryLoader
             childQuery.Entity = relation.TargetEntity;
             childQuery.Projection.Clear();
             childQuery.ExprProjection.Clear();
-            childQuery.OrderByItems.Clear();
-            childQuery.Slice = null;
+            if (aggregate.IsStatsFrom)
+            {
+                // Rank groups within their owner, never across the whole batch.
+                if (childQuery.Slice != null) childQuery.PartitionBy = relation.ForeignKeyValue;
+                foreach (var field in childQuery.GroupByItems)
+                    if (!childQuery.OrderByItems.Any(order => order.Field == field))
+                        childQuery.OrderAsc(field);
+                childQuery.GroupByAliases[relation.ForeignKeyValue] = StatsOwner;
+            }
+            else
+            {
+                childQuery.OrderByItems.Clear();
+                childQuery.Slice = null;
+            }
             childQuery.RelationLoads.Clear();
             childQuery.RelationAggregates.Clear();
             if (childQuery.AggregateItems.Count == 0)
@@ -414,6 +427,11 @@ internal static class RelationQueryLoader
             var derived = request.DeriveAggregate(childQuery, aggregate.RelationName, aggregate.Operation);
             derived.IntentSource = inheritedIntent;
             var result = await queryAsync(derived);
+            if (aggregate.IsStatsFrom)
+            {
+                AttachStatistics(parents, result.Rows, relation, aggregate, childQuery);
+                continue;
+            }
             var childDescriptor = schemaProvider.GetEntity(relation.TargetEntity);
             var foreignProperty = childDescriptor?.PropertyByName(relation.ForeignKeyValue);
             if (foreignProperty != null && foreignProperty.ColumnNameString != relation.ForeignKeyValue)
@@ -423,6 +441,62 @@ internal static class RelationQueryLoader
                         row[relation.ForeignKeyValue] = value;
             }
             AttachAggregate(parents, result.Rows, relation, aggregate, childQuery);
+        }
+    }
+
+    private const string StatsOwner = "__teaql_stats_owner";
+
+    internal static void ValidateStatistics(SelectQuery query, EntityDescriptor entity)
+    {
+        foreach (var projection in query.RelationAggregates.Where(a => a.IsStatsFrom))
+        {
+            var relation = entity.RelationByName(projection.RelationName);
+            var child = projection.Query;
+            if (relation is not { IsMany: true } || relation.TargetEntity != child.Entity)
+                throw new SqlExecutorException("statsFrom requires a matching reverse collection");
+            if (query.GroupByItems.Count != 0 || query.AggregateItems.Count != 0)
+                throw new SqlExecutorException("statsFrom requires parent entities");
+            if (entity.PropertyByName(projection.Alias) != null || entity.RelationByName(projection.Alias) != null
+                || query.RelationAggregates.Count(a => a.Alias == projection.Alias) != 1)
+                throw new SqlExecutorException("Conflicting statsFrom alias");
+            if (projection.SingleResult && (child.AggregateItems.Count != 1 || child.GroupByItems.Count != 0))
+                throw new SqlExecutorException("Scalar statsFrom requires one ungrouped measure");
+            if (child.GroupByItems.Contains(relation.ForeignKeyValue) ||
+                child.OrderByItems.Any(order => !child.GroupByItems.Contains(order.Field)))
+                throw new SqlExecutorException("statsFrom orders must use the child grouping keys");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in child.GroupByItems.Select(f => child.GroupByAliases.GetValueOrDefault(f, f))
+                .Concat(child.AggregateItems.Select(a => a.Alias)))
+                if (string.IsNullOrWhiteSpace(name) || name.StartsWith("__teaql_", StringComparison.OrdinalIgnoreCase)
+                    || !names.Add(name))
+                    throw new SqlExecutorException("Invalid or duplicate statsFrom result alias");
+        }
+    }
+
+    private static void AttachStatistics(List<Record> parents, List<Record> rows,
+        RelationDescriptor relation, RelationAggregate aggregate, SelectQuery query)
+    {
+        // Each row is already grouped by SQL. Only associate rows with the corresponding parent.
+        var buckets = rows.ToLookup(row => row[StatsOwner]);
+        foreach (var parent in parents)
+        {
+            var bucket = parent.TryGetValue(relation.LocalKeyValue, out var key)
+                ? buckets[key] : Enumerable.Empty<Record>();
+            if (aggregate.SingleResult)
+            {
+                var row = bucket.SingleOrDefault();
+                parent[aggregate.Alias] = row == null ? EmptyAggregateValue(query) : row[query.AggregateItems[0].Alias];
+                continue;
+            }
+            var values = new List<Value>();
+            foreach (var row in bucket)
+            {
+                var item = new Record(row);
+                item.Remove(StatsOwner);
+                item.Remove("__teaql_partition_rank");
+                values.Add(new Value.ObjectValue(item));
+            }
+            parent[aggregate.Alias] = new Value.ListValue(values);
         }
     }
 
@@ -436,7 +510,7 @@ internal static class RelationQueryLoader
         foreach (var parent in parents)
             parent[aggregate.Alias] = aggregate.SingleResult
                 ? EmptyAggregateValue(query)
-                : new Value.ObjectValue(new Record());
+                : aggregate.IsStatsFrom ? new Value.ListValue([]) : new Value.ObjectValue(new Record());
     }
 
     private static void AttachAggregate(
@@ -480,6 +554,7 @@ internal static class RelationQueryLoader
         OrderByItems = new List<OrderBy>(query.OrderByItems),
         AggregateItems = new List<Aggregate>(query.AggregateItems),
         GroupByItems = new List<string>(query.GroupByItems),
+        GroupByAliases = new(query.GroupByAliases),
         RelationLoads = new List<RelationLoad>(query.RelationLoads),
         RelationAggregates = new List<RelationAggregate>(query.RelationAggregates),
         TraceChain = new List<TraceNode>(query.TraceChain),
@@ -565,6 +640,7 @@ public class SqlDataServiceTransaction : ITransaction, IStreamQueryExecutor, IId
         var entityDesc = SchemaProvider.GetEntity(request.Query.Entity)
             ?? throw new SqlExecutorException($"SQL compile error: unknown entity {request.Query.Entity}");
 
+        RelationQueryLoader.ValidateStatistics(request.Query, entityDesc);
         CompiledQuery compiled;
         try
         {

@@ -25,6 +25,7 @@ internal sealed class QuerySnapshot
         HavingCondition=OptionalExpression(source.HavingCondition),
         OrderByItems=source.OrderByItems.Select(item=>item with {ExprValue=OptionalExpression(item.ExprValue)}).ToList(),
         AggregateItems=new(source.AggregateItems), GroupByItems=new(source.GroupByItems),
+        GroupByAliases=new(source.GroupByAliases),
         RelationLoads=source.RelationLoads.Select(item=>item with {Query=item.Query is null?null:Query(item.Query)}).ToList(),
         RelationAggregates=source.RelationAggregates.Select(item=>item with {Query=Query(item.Query)}).ToList(),
         TraceChain=new(source.TraceChain), RawSqlSearchCriteriaItems=new(source.RawSqlSearchCriteriaItems),
